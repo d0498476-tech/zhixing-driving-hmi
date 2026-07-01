@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智醒驾驶 · 驾驶员疲劳渐进式提醒系统</title>
+<style>
+/* ========================================================================
+   智醒驾驶 HMI 高保真原型 v2 —— 连续场景 + 平滑转场架构
+   配色：蓝=专注 / 琥珀=轻中度疲劳 / 橙红=重度高风险 / 绿=清醒恢复
+   ===================================================================== */
+:root{
+  --bg-deep:#060B18; --bg-panel:#0E1626; --bg-panel-2:#121C30;
+  --glass:rgba(255,255,255,.06); --glass-line:rgba(255,255,255,.10);
+  --blue:#2F8FFF; --blue-glow:#5CB3FF;
+  --amber:#FFA227; --amber-glow:#FFC368;
+  --red:#FF4D3D; --red-glow:#FF7A6E;
+  --green:#36D399; --green-glow:#6BE8BC;
+  --text:#E8EEF7; --text-dim:#8A99B5; --text-faint:#566179;
+  --radius:18px;
+  --accent:var(--blue); --accent-glow:var(--blue-glow);
+  --ease:cubic-bezier(.65,.05,.36,1);   /* 统一缓动，丝滑关键 */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"HarmonyOS Sans","PingFang SC","Microsoft YaHei",-apple-system,sans-serif;
+  background:radial-gradient(120% 120% at 50% -10%,#0B1428 0%,#04070F 70%);
+  color:var(--text);display:flex;align-items:center;justify-content:center;
+  min-height:100vh;padding:20px;overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+/* ===== 布局 ===== */
+.layout{display:flex;width:100%;max-width:1600px;justify-content:center}
+
+/* ===== 演示控制台（悬浮，课堂汇报用） ===== */
+.demo-fab{position:fixed;top:20px;right:20px;z-index:200;width:44px;height:44px;border-radius:12px;
+  background:rgba(14,22,38,.85);border:1px solid var(--glass-line);color:var(--text);font-size:18px;
+  cursor:pointer;backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(0,0,0,.4);transition:.2s var(--ease)}
+.demo-fab:hover{background:rgba(47,143,255,.25);transform:translateY(-2px)}
+.demo-dock{position:fixed;top:0;right:0;height:100vh;width:270px;z-index:210;
+  background:linear-gradient(180deg,rgba(16,24,42,.97),rgba(9,14,26,.97));
+  border-left:1px solid var(--glass-line);backdrop-filter:blur(18px);
+  box-shadow:-20px 0 60px rgba(0,0,0,.5);display:flex;flex-direction:column;
+  transform:translateX(100%);transition:transform .4s var(--ease)}
+.demo-dock.open{transform:none}
+.dock-head{display:flex;align-items:center;justify-content:space-between;padding:18px 18px 14px;border-bottom:1px solid var(--glass-line)}
+.dock-close{background:var(--glass);border:1px solid var(--glass-line);color:var(--text-dim);width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:12px}
+.dock-close:hover{color:#fff}
+.dock-body{flex:1;overflow-y:auto;padding:12px 12px;display:flex;flex-direction:column;gap:4px}
+.dock-body::-webkit-scrollbar{width:4px}.dock-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:2px}
+.dock-sec{font-size:9.5px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-faint);font-weight:600;padding:8px 8px 4px}
+.dock-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;cursor:pointer;
+  color:var(--text-dim);font-size:12.5px;border:1px solid transparent;transition:.15s var(--ease);text-align:left;background:none;font-family:inherit;width:100%}
+.dock-item:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.dock-item.active{background:rgba(47,143,255,.16);border-color:rgba(47,143,255,.4);color:#fff}
+.dock-item .d{width:7px;height:7px;border-radius:50%;background:var(--text-faint);flex:0 0 7px}
+.dock-item[data-lv="blue"] .d{background:var(--blue)} .dock-item[data-lv="amber"] .d{background:var(--amber)}
+.dock-item[data-lv="red"] .d{background:var(--red)} .dock-item[data-lv="green"] .d{background:var(--green)}
+.dock-foot{padding:14px;border-top:1px solid var(--glass-line);display:flex;flex-direction:column;gap:8px}
+.dock-btn{width:100%;padding:10px;border-radius:10px;border:none;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:600;
+  background:linear-gradient(135deg,var(--blue),#1a5cb0);color:#fff;transition:.18s var(--ease)}
+.dock-btn:hover{filter:brightness(1.12)}
+.dock-btn.ghost{background:var(--glass);border:1px solid var(--glass-line);color:var(--amber-glow)}
+.dock-btn.ghost:hover{background:rgba(255,162,39,.12)}
+.dock-voice{display:flex;align-items:center;justify-content:space-between;background:var(--glass);border:1px solid var(--glass-line);
+  border-radius:10px;padding:9px 12px;font-size:12px;color:var(--green);cursor:pointer}
+.dock-voice .switch{width:34px;height:18px;border-radius:10px;background:rgba(54,211,153,.5);position:relative}
+.dock-voice .switch::after{content:"";position:absolute;top:2px;left:18px;width:14px;height:14px;border-radius:50%;background:var(--green);transition:.2s}
+.dock-voice.off{color:var(--text-dim)}
+.dock-voice.off .switch{background:#2a3550}.dock-voice.off .switch::after{left:2px;background:#7c89a6}
+
+/* ---------- 车机屏幕 ---------- */
+.screen-wrap{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+.screen{position:relative;width:100%;max-width:1560px;aspect-ratio:16/9;
+  background:var(--bg-deep);border-radius:26px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.07);
+  box-shadow:0 0 0 8px #0a0f1c,0 0 0 9px rgba(255,255,255,.04),0 40px 100px rgba(0,0,0,.7);
+  transition:box-shadow .6s}
+/* 氛围灯：屏幕边缘辉光随状态平滑变色（常驻图层，不重绘） */
+/* === 真实呼吸氛围灯：内辉光 + 四条边光带，分层呼吸 === */
+.ambient{position:absolute;inset:0;border-radius:26px;pointer-events:none;z-index:60;
+  opacity:0;transition:opacity .9s var(--ease);
+  --breath:5s;          /* 呼吸周期，由 JS 按疲劳等级调节 */
+  --amb-max:.5;         /* 呼吸峰值强度 */
+}
+.screen.glow .ambient{opacity:1}
+/* 内层柔光：整体氛围 */
+.ambient .amb-core{position:absolute;inset:0;border-radius:26px;
+  box-shadow:inset 0 0 120px -20px var(--accent-glow);
+  animation:breathe var(--breath) ease-in-out infinite}
+/* 四条边光带：模拟车内氛围灯条 */
+.ambient .amb-edge{position:absolute;background:var(--accent-glow);filter:blur(18px);opacity:.6;
+  animation:breathe var(--breath) ease-in-out infinite}
+.ambient .amb-edge.top{top:0;left:8%;right:8%;height:10px;border-radius:50%}
+.ambient .amb-edge.bottom{bottom:0;left:8%;right:8%;height:10px;border-radius:50%;animation-delay:calc(var(--breath)/8)}
+.ambient .amb-edge.left{left:0;top:14%;bottom:14%;width:8px;border-radius:50%;animation-delay:calc(var(--breath)/4)}
+.ambient .amb-edge.right{right:0;top:14%;bottom:14%;width:8px;border-radius:50%;animation-delay:calc(var(--breath)/4)}
+@keyframes breathe{0%,100%{opacity:calc(var(--amb-max) * .35)}50%{opacity:var(--amb-max)}}
+
+/* ============= 常驻行驶场景（不随页面重绘，保证连续感） ============= */
+.scene{position:absolute;inset:0;z-index:0;overflow:hidden;
+  opacity:0;transition:opacity .7s var(--ease)}
+.scene.show{opacity:1}
+.scene .sky{position:absolute;inset:0;background:linear-gradient(180deg,#0a1224 0%,#0d1830 45%,#0a1020 100%)}
+.scene .ground{position:absolute;left:0;right:0;bottom:0;height:46%;
+  background:linear-gradient(180deg,rgba(20,30,55,.2),rgba(8,12,24,.9));
+  transform:perspective(420px) rotateX(58deg);transform-origin:bottom}
+.lane{position:absolute;bottom:0;left:50%;width:9px;height:120%;transform:translateX(-50%);overflow:hidden}
+.lane .mark{position:absolute;left:0;width:100%;height:60px;border-radius:4px;
+  background:linear-gradient(var(--accent),transparent);opacity:.5;
+  animation:laneMove var(--lane-speed,1.1s) linear infinite}
+.lane .mark:nth-child(2){animation-delay:calc(var(--lane-speed,1.1s) / 2)}
+@keyframes laneMove{from{top:-60px}to{top:120%}}
+.lane-side{position:absolute;bottom:0;width:4px;height:130%;
+  background:linear-gradient(var(--accent-glow),transparent);opacity:.35}
+.lane-side.l{left:34%;transform:skewX(20deg)}
+.lane-side.r{right:34%;transform:skewX(-20deg)}
+.lead-car{position:absolute;bottom:30%;left:50%;transform:translateX(-50%);width:120px;height:54px;z-index:2;transition:opacity .5s var(--ease)}
+.scene.hide-car .lead-car{opacity:0}
+.lead-car .body{position:absolute;inset:0;border-radius:14px 14px 8px 8px;
+  background:linear-gradient(180deg,#1c2840,#0d1424);border:1px solid rgba(255,255,255,.08)}
+.lead-car .tl{position:absolute;bottom:10px;width:22px;height:8px;border-radius:3px;
+  background:var(--red);box-shadow:0 0 14px var(--red-glow)}
+.lead-car .tl.l{left:12px}.lead-car .tl.r{right:12px}
+
+/* ============= 页面舞台：方向滑动转场 ============= */
+.stage{position:absolute;inset:0;z-index:5}
+.page{position:absolute;inset:0;display:flex;flex-direction:column;
+  opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity .5s var(--ease),transform .5s var(--ease),visibility .5s}
+.page.active{opacity:1;visibility:visible;pointer-events:auto;transform:none;z-index:6}
+/* 进出方向 */
+.page.from-right{transform:translateX(7%)}
+.page.from-left{transform:translateX(-7%)}
+.page.exit-left{transform:translateX(-7%);opacity:0}
+.page.exit-right{transform:translateX(7%);opacity:0}
+
+/* ---------- 状态栏 ---------- */
+.statusbar{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 26px;font-size:12.5px;color:var(--text-dim);flex:0 0 auto;z-index:20}
+.statusbar .left,.statusbar .right{display:flex;align-items:center;gap:16px}
+.statusbar .clock{font-size:15px;color:var(--text);font-weight:600;letter-spacing:1px}
+.mode-pill{display:flex;align-items:center;gap:6px;background:var(--glass);
+  border:1px solid var(--glass-line);border-radius:20px;padding:4px 12px;font-size:11.5px;
+  transition:.4s var(--ease)}
+.mode-pill .led{width:7px;height:7px;border-radius:50%;background:var(--accent);
+  box-shadow:0 0 8px var(--accent-glow);transition:.4s}
+
+/* ---------- 底部状态提示（被动，无按钮） ---------- */
+.guide{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);z-index:45;
+  display:flex;align-items:center;gap:8px;
+  background:rgba(14,22,38,.7);border:1px solid var(--glass-line);
+  border-radius:40px;padding:7px 20px;backdrop-filter:blur(12px);
+  box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:80%;
+  opacity:0;transition:opacity .6s var(--ease) .3s}
+.page.active .guide{opacity:.9}
+.guide::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);
+  box-shadow:0 0 8px var(--accent-glow);animation:wv 1.4s ease-in-out infinite}
+.guide .tip{font-size:12.5px;color:var(--text-dim);white-space:nowrap}
+.guide .tip b{color:var(--accent-glow);font-weight:600}
+/* 页内真实操作按钮 */
+.cta-btn{font-family:inherit;cursor:pointer;border:none;border-radius:12px;
+  font-size:14px;font-weight:600;padding:12px 26px;color:#fff;
+  background:linear-gradient(135deg,var(--accent),rgba(0,0,0,.2));
+  box-shadow:0 8px 24px -6px var(--accent),0 0 0 1px rgba(255,255,255,.08) inset;
+  transition:.18s var(--ease)}
+.cta-btn:hover{transform:translateY(-2px);filter:brightness(1.12)}
+.cta-btn.danger{background:linear-gradient(135deg,var(--red),#7a1d16);box-shadow:0 8px 24px -6px var(--red)}
+
+
+/* ===== 组件 ===== */
+.card{background:linear-gradient(160deg,var(--glass),rgba(255,255,255,.02));
+  border:1px solid var(--glass-line);border-radius:var(--radius);
+  backdrop-filter:blur(12px);box-shadow:0 12px 40px rgba(0,0,0,.4)}
+.btn{font-family:inherit;cursor:pointer;border:none;border-radius:12px;
+  font-size:14px;font-weight:600;padding:12px 22px;transition:.18s var(--ease);color:#fff}
+.btn-primary{background:linear-gradient(135deg,var(--accent),rgba(0,0,0,.2));
+  box-shadow:0 8px 24px -6px var(--accent),0 0 0 1px rgba(255,255,255,.08) inset}
+.btn-primary:hover{transform:translateY(-2px);filter:brightness(1.12)}
+.btn-ghost{background:rgba(255,255,255,.05);border:1px solid var(--glass-line);color:var(--text)}
+.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.btn-danger{background:linear-gradient(135deg,var(--red),#7a1d16);box-shadow:0 8px 24px -6px var(--red)}
+.btn-danger:hover{transform:translateY(-2px);filter:brightness(1.1)}
+.eyebrow{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--text-faint);font-weight:600}
+
+/* 座舱控制磁贴 */
+.cockpit-tile{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:12px;
+  background:var(--glass);border:1px solid var(--glass-line);cursor:pointer;transition:.18s var(--ease)}
+.cockpit-tile .ct-ic{width:34px;height:34px;flex:0 0 34px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.05);color:var(--text-dim);transition:.2s}
+.cockpit-tile.on{border-color:rgba(54,211,153,.4)}
+.cockpit-tile.on .ct-ic{background:rgba(54,211,153,.15);color:var(--green-glow);box-shadow:0 0 12px rgba(54,211,153,.2)}
+.cockpit-tile.off .ct-ic{color:var(--text-faint)}
+.cockpit-tile.off .ct-val{color:var(--text-faint)!important}
+.cockpit-tile:hover{background:rgba(255,255,255,.09)}
+/* 放松功能开关按钮 */
+.relax-btn{flex:1;padding:10px 6px;border-radius:10px;background:var(--glass);border:1px solid var(--glass-line);
+  display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;color:var(--text-dim);
+  cursor:pointer;font-family:inherit;transition:.18s var(--ease)}
+.relax-btn .rb-ic{color:var(--text-faint);transition:.2s}
+.relax-btn:hover{background:rgba(255,255,255,.1);color:var(--text)}
+.relax-btn.on{border-color:rgba(92,179,255,.5);background:rgba(47,143,255,.12);color:var(--blue-glow)}
+.relax-btn.on .rb-ic{color:var(--blue-glow)}
+/* 座舱滑块 */
+.cockpit-slider{-webkit-appearance:none;width:100%;height:6px;border-radius:3px;
+  background:linear-gradient(90deg,var(--blue),rgba(255,255,255,.1));outline:none}
+.cockpit-slider::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  background:var(--blue-glow);box-shadow:0 0 10px var(--blue-glow);cursor:pointer}
+.cockpit-slider::-moz-range-thumb{width:16px;height:16px;border:none;border-radius:50%;background:var(--blue-glow);box-shadow:0 0 10px var(--blue-glow);cursor:pointer}
+/* 视觉标注点 */
+.annot{overflow:visible}
+.dot-annot{position:absolute;z-index:5;display:flex;align-items:center;gap:7px;transform:translate(-50%,-50%);pointer-events:none}
+.dot-annot i{width:10px;height:10px;border-radius:50%;background:var(--blue-glow);flex:0 0 10px;
+  box-shadow:0 0 0 4px rgba(92,179,255,.2),0 0 12px var(--blue-glow);position:relative}
+.dot-annot i::after{content:"";position:absolute;inset:0;border-radius:50%;border:1px solid var(--blue-glow);
+  animation:annotPulse 1.8s ease-out infinite}
+.dot-annot b{font-size:10.5px;font-weight:600;color:var(--blue-glow);white-space:nowrap;
+  background:rgba(6,11,24,.75);padding:3px 8px;border-radius:6px;border:1px solid rgba(92,179,255,.25)}
+.dot-annot.red i{background:var(--red-glow);box-shadow:0 0 0 4px rgba(255,122,110,.2),0 0 12px var(--red-glow)}
+.dot-annot.red i::after{border-color:var(--red-glow)}
+.dot-annot.red b{color:var(--red-glow);border-color:rgba(255,122,110,.3)}
+@keyframes annotPulse{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.4);opacity:0}}
+
+/* 仪表盘 */
+.gauge{position:relative;width:200px;height:200px}
+.speed-readout{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.speed-readout .v{font-size:62px;font-weight:200;letter-spacing:-2px;line-height:1}
+.speed-readout .u{font-size:12px;color:var(--text-dim);letter-spacing:2px;margin-top:2px}
+
+/* 疲劳度仪表条（渐进可视化） */
+.fatigue-meter{display:flex;flex-direction:column;gap:6px;width:180px}
+.fatigue-meter .fm-label{display:flex;justify-content:space-between;font-size:11px;color:var(--text-dim)}
+.fatigue-meter .fm-track{height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+.fatigue-meter .fm-fill{height:100%;width:8%;border-radius:4px;
+  background:linear-gradient(90deg,var(--blue),var(--accent));
+  box-shadow:0 0 10px var(--accent-glow);transition:width 1s var(--ease),background 1s var(--ease)}
+
+/* 微提示 */
+.micro-hint{display:flex;align-items:center;gap:9px;background:rgba(255,162,39,.12);
+  border:1px solid rgba(255,162,39,.4);border-radius:14px;padding:9px 14px;
+  color:var(--amber-glow);font-size:13px;font-weight:600;box-shadow:0 0 22px rgba(255,162,39,.18)}
+
+/* 弹窗 */
+.modal-overlay{position:absolute;inset:0;background:rgba(4,8,16,.55);
+  display:flex;align-items:center;justify-content:center;z-index:50;backdrop-filter:blur(3px);
+  opacity:0;transition:opacity .4s var(--ease)}
+.page.active .modal-overlay{opacity:1}
+.modal{width:420px;max-width:80%;padding:26px;text-align:center;
+  border:1px solid rgba(255,162,39,.4);box-shadow:0 0 60px rgba(255,162,39,.25);
+  transform:scale(.92) translateY(10px);transition:transform .45s var(--ease)}
+.page.active .modal{transform:none}
+
+/* 多模态状态条 */
+.modal-row{display:flex;gap:10px;justify-content:center;margin:18px 0}
+.mtag{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10px;color:var(--text-dim);width:64px}
+.mtag .ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  background:var(--glass);border:1px solid var(--glass-line);transition:.4s var(--ease)}
+.mtag.on .ic{border-color:var(--accent);box-shadow:0 0 16px var(--accent-glow);color:var(--accent-glow)}
+.mtag.on{color:var(--accent-glow)}
+
+/* 声波 */
+.wave{display:flex;align-items:center;gap:3px;height:20px}
+.wave span{width:3px;background:currentColor;border-radius:2px;animation:wv 1s ease-in-out infinite}
+.wave span:nth-child(1){height:6px}.wave span:nth-child(2){height:14px;animation-delay:.1s}
+.wave span:nth-child(3){height:20px;animation-delay:.2s}.wave span:nth-child(4){height:11px;animation-delay:.3s}
+.wave span:nth-child(5){height:17px;animation-delay:.15s}.wave span:nth-child(6){height:7px;animation-delay:.25s}
+@keyframes wv{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+
+svg{display:block}
+.icon{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.icon-lg{width:34px;height:34px}
+
+/* 进入动效：子元素逐个淡入上浮 */
+.page.active .rise{animation:rise .55s var(--ease) both}
+.page.active .rise:nth-child(2){animation-delay:.06s}
+.page.active .rise:nth-child(3){animation-delay:.12s}
+.page.active .rise:nth-child(4){animation-delay:.18s}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="screen-wrap">
+    <div class="screen" id="screen">
+      <div class="ambient">
+        <div class="amb-core"></div>
+        <div class="amb-edge top"></div><div class="amb-edge bottom"></div>
+        <div class="amb-edge left"></div><div class="amb-edge right"></div>
+      </div>
+      <!-- 常驻行驶场景 -->
+      <div class="scene" id="scene">
+        <div class="sky"></div><div class="ground"></div>
+        <div class="lane-side l"></div><div class="lane-side r"></div>
+        <div class="lane"><div class="mark"></div><div class="mark"></div></div>
+        <div class="lead-car"><div class="body"></div><span class="tl l"></span><span class="tl r"></span></div>
+      </div>
+      <!-- 页面舞台 -->
+      <div class="stage" id="stage"></div>
+    </div>
+  </div>
+
+  <!-- 右侧演示控制面板（课堂汇报用） -->
+  <button class="demo-fab" id="demoFab" onclick="App.togglePanel()" title="演示控制">☰</button>
+  <aside class="demo-dock" id="demoDock">
+    <div class="dock-head">
+      <div><div style="font-size:14px;font-weight:700">演示控制台</div>
+        <div style="font-size:10px;color:var(--text-faint)">快速切换页面</div></div>
+      <button class="dock-close" onclick="App.togglePanel()">✕</button>
+    </div>
+    <div class="dock-body" id="dockBody"></div>
+    <div class="dock-foot">
+      <button class="dock-btn" onclick="App.startAutoDemo()" id="autoDemoBtn">▶ 自动演示主流程</button>
+      <button class="dock-btn ghost" onclick="App.startRiskDemo()">⚠ 演示风险路径</button>
+      <div class="dock-voice" id="dockVoice" onclick="App.toggleVoice();App.syncVoiceUI()">
+        <span>语音播报</span><span class="switch"></span></div>
+    </div>
+  </aside>
+</div>
+<script>
+/* =======================================================================
+   智醒驾驶 HMI v2 — 丝滑流畅版
+   核心改进：
+   1. 行驶场景常驻不重绘，疲劳作为图层平滑叠加
+   2. 方向感知滑动转场（前进左滑/后退右滑）
+   3. 每页底部"引导条"明确告诉用户下一步点哪
+   4. 疲劳度渐进可视化 + 场景随等级平滑变色
+   5. 自动演示模式：一键串起完整故事线
+   ==================================================================== */
+
+const ICON = {
+  coffee:`<svg class="icon" viewBox="0 0 24 24"><path d="M4 9h13v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V9z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/><path d="M7 4c0 1-1 1-1 2M11 4c0 1-1 1-1 2M15 4c0 1-1 1-1 2"/></svg>`,
+  voice:`<svg class="icon" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M16 8a5 5 0 0 1 0 8M19 5a9 9 0 0 1 0 14"/></svg>`,
+  wheel:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 14.5V21M10.2 11l-6.7-3.2M13.8 11l6.7-3.2"/></svg>`,
+  seat:`<svg class="icon" viewBox="0 0 24 24"><path d="M7 4h3a3 3 0 0 1 3 3v6H7z"/><path d="M7 13h9a2 2 0 0 1 2 2v5M7 20v-7"/></svg>`,
+  light:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>`,
+  nav:`<svg class="icon" viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>`,
+  warn:`<svg class="icon" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17h.01"/></svg>`,
+  pin:`<svg class="icon" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>`,
+  moon:`<svg class="icon" viewBox="0 0 24 24"><path d="M21 12.8A8 8 0 1 1 11.2 3 6.5 6.5 0 0 0 21 12.8z"/></svg>`,
+  music:`<svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`,
+  smile:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>`,
+  face:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9h.01M15 9h.01M9 15s1 1.5 3 1.5 3-1.5 3-1.5"/></svg>`,
+  battery:`<svg class="icon" viewBox="0 0 24 24"><rect x="2" y="8" width="16" height="9" rx="2"/><path d="M20 11v3"/><rect x="4" y="10" width="9" height="5" rx="1" fill="currentColor" stroke="none"/></svg>`,
+  check:`<svg class="icon" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>`,
+  eye:`<svg class="icon" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  ac:`<svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12h3M22 12h-3"/></svg>`,
+  lock:`<svg class="icon" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  sun:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></svg>`,
+  dnd:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>`,
+  recline:`<svg class="icon" viewBox="0 0 24 24"><path d="M5 4v9l-2 7M5 13h8l4 7"/><path d="M5 13c4 1 8 0 8 0"/></svg>`,
+  target:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>`,
+  road:`<svg class="icon" viewBox="0 0 24 24"><path d="M6 21 9 3M18 21 15 3M12 6v2M12 12v2M12 18v2"/></svg>`,
+  layers:`<svg class="icon" viewBox="0 0 24 24"><path d="M12 3 2 9l10 6 10-6-10-6zM2 15l10 6 10-6"/></svg>`,
+  flow:`<svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h6a3 3 0 0 1 3 3v6"/></svg>`,
+  bolt:`<svg class="icon" viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>`,
+  clock2:`<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+};
+
+function statusBar(modeText){
+  return `<div class="statusbar">
+    <div class="left"><span class="clock num">14:28</span><span>京津高速 · G2</span><span>外 18°</span></div>
+    <div class="right"><span class="mode-pill"><span class="led"></span>${modeText}</span>
+      <span>${ICON.battery.replace('class="icon"','class="icon" style="width:18px;height:18px"')} 412 km</span></div>
+  </div>`;
+}
+function gauge(speed=80,accent='var(--accent)'){
+  const len=Math.PI*1.5*88, off=len*(1-speed/180);
+  return `<div class="gauge"><svg viewBox="0 0 200 200" width="200" height="200">
+    <circle cx="100" cy="100" r="88" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"
+      stroke-dasharray="${len} 999" stroke-linecap="round" transform="rotate(135 100 100)"/>
+    <circle cx="100" cy="100" r="88" fill="none" stroke="${accent}" stroke-width="6"
+      stroke-dasharray="${len} 999" stroke-dashoffset="${off}" stroke-linecap="round"
+      transform="rotate(135 100 100)" style="filter:drop-shadow(0 0 8px ${accent});transition:stroke .8s,stroke-dashoffset .8s"/>
+  </svg><div class="speed-readout"><div class="v num">${speed}</div><div class="u">KM / H</div></div></div>`;
+}
+function fatigueMeter(pct, level){
+  const txt={blue:'正常',amber:'轻度',red:'重度'}[level]||'正常';
+  return `<div class="fatigue-meter"><div class="fm-label"><span>疲劳指数</span><span>${txt}</span></div>
+    <div class="fm-track"><div class="fm-fill" style="width:${pct}%"></div></div></div>`;
+}
+function modalRow(active){
+  const items=[['eye','视觉','vis'],['voice','语音','voice'],['wheel','方向盘','wheel'],
+    ['seat','座椅','seat'],['light','氛围灯','light'],['nav','导航','nav']];
+  return `<div class="modal-row">${items.map(([ic,lbl,key])=>
+    `<div class="mtag ${active.includes(key)?'on':''}"><div class="ic">${ICON[ic]}</div>${lbl}</div>`).join('')}</div>`;
+}
+/* 引导条：每页明确"下一步" */
+/* 底部状态提示（真实车机风格：只提示系统当前动作，无演示按钮） */
+function guide(tip){
+  if(!tip) return '';
+  return `<div class="guide"><span class="tip">${tip}</span></div>`;
+}
+/* 页内真实操作按钮（用户可点击的实际功能，非演示跳转） */
+function cta(label, action, danger=false){
+  return `<button class="cta-btn ${danger?'danger':''}" onclick="${action}">${label}</button>`;
+}
+
+/* =======================================================================
+   页面定义。scene:true 表示该页显示常驻行驶场景
+   ==================================================================== */
+const PAGES = [
+{ id:'p1', name:'欢迎界面', level:'blue', scene:true, html:()=>`
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;text-align:center;z-index:10">
+    <div class="eyebrow rise" style="margin-bottom:18px;opacity:.8">INTELLIGENT COCKPIT · 智能座舱</div>
+    <h1 class="rise" style="font-size:72px;font-weight:700;letter-spacing:6px;line-height:1;
+      text-shadow:0 0 40px rgba(47,143,255,.4)">智<span style="color:var(--blue)">醒</span>驾驶</h1>
+    <p class="rise" style="font-size:18px;color:var(--text-dim);margin:18px 0 6px;letter-spacing:2px">驾驶员分心与疲劳渐进式提醒系统</p>
+    <p class="rise" style="font-size:13px;color:var(--text-faint);margin-bottom:40px">用视觉、语音、触觉与灯光协同提醒，让安全介入更温和、更有效</p>
+    <div class="rise">${cta('进入座舱',"App.go('p2')")}</div>
+  </div>`},
+
+{ id:'p2', name:'驾驶员识别引导', level:'blue', scene:true, html:()=>`
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;z-index:10;padding:40px">
+    <div class="eyebrow rise" style="margin-bottom:14px">DRIVER SETUP</div>
+    <h2 class="rise" style="font-size:30px;font-weight:600;margin-bottom:10px">欢迎回来，准备就绪</h2>
+    <p class="rise" style="color:var(--text-dim);font-size:14px;margin-bottom:34px">完成驾驶员识别后，系统将为您开启个性化疲劳监测</p>
+    <div class="rise" style="display:flex;gap:16px">
+      ${[['face','面部识别','确认驾驶员身份'],['eye','驾驶状态校准','建立疲劳基线'],['wheel','驾驶偏好同步','调取座椅与提醒偏好']]
+        .map(([ic,t,d])=>`<div class="card" style="width:188px;padding:20px;text-align:center">
+        <div style="width:48px;height:48px;margin:0 auto 12px;border-radius:14px;display:flex;align-items:center;
+          justify-content:center;background:rgba(47,143,255,.12);border:1px solid rgba(47,143,255,.3);color:var(--blue-glow)">${ICON[ic]}</div>
+        <div style="font-size:14px;font-weight:600;margin-bottom:4px">${t}</div>
+        <div style="font-size:11.5px;color:var(--text-faint)">${d}</div></div>`).join('')}
+    </div>
+    <div class="rise" style="margin-top:34px">${cta('开始识别驾驶员',"App.startScan()")}</div>
+  </div>`},
+
+{ id:'p3', name:'识别中', level:'blue', scene:true, html:()=>`
+  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10">
+    <div style="position:relative;width:200px;height:240px;margin-bottom:26px">
+      <svg viewBox="0 0 200 240" width="200" height="240" style="opacity:.85">
+        <ellipse cx="100" cy="105" rx="60" ry="74" fill="none" stroke="var(--blue)" stroke-width="1.5" stroke-dasharray="6 5" opacity=".7"/>
+        <path d="M75 95q0-8 8-8M125 95q0-8-8-8M88 135q12 10 24 0" fill="none" stroke="var(--blue-glow)" stroke-width="2" stroke-linecap="round"/>
+        <path d="M30 30h22M30 30v22M170 30h-22M170 30v22M30 210h22M30 210v-22M170 210h-22M170 210v-22" stroke="var(--blue)" stroke-width="2" fill="none" stroke-linecap="round"/>
+      </svg>
+      <div style="position:absolute;left:24px;right:24px;height:2px;top:30px;
+        background:linear-gradient(90deg,transparent,var(--blue-glow),transparent);
+        box-shadow:0 0 14px var(--blue-glow);animation:scanMove 1.8s ease-in-out infinite"></div>
+    </div>
+    <div style="font-size:16px;font-weight:600;letter-spacing:1px" id="scanText">正在识别驾驶员面部…</div>
+    <div style="width:220px;height:4px;border-radius:2px;background:rgba(255,255,255,.1);margin-top:18px;overflow:hidden">
+      <div id="scanBar" style="height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--blue-glow));box-shadow:0 0 10px var(--blue-glow);transition:width .3s"></div>
+    </div>
+  </div>
+  <style>@keyframes scanMove{0%,100%{top:30px}50%{top:200px}}</style>`},
+
+{ id:'p4', name:'正常驾驶 · 仪表盘', level:'blue', scene:true, html:()=>`
+  ${statusBar('专注驾驶 · 状态良好')}
+  <div style="position:relative;z-index:10;flex:1;display:flex;align-items:center;justify-content:space-between;padding:0 46px 54px">
+    <div class="rise" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      ${gauge(80)}
+      <div style="display:flex;gap:22px;font-size:13px;color:var(--text-dim)">
+        <span style="color:var(--blue-glow);font-weight:600">D</span><span>续航 412 km</span><span>里程 18,240</span></div>
+    </div>
+    <!-- DMS 实时监测面板 -->
+    <div class="rise card" style="width:340px;padding:18px;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:8px"><span style="color:var(--green)" id="dmsIcon">${ICON.eye}</span>
+          <span style="font-size:14px;font-weight:600">DMS 驾驶员监测</span></div>
+        <span id="dmsState" style="font-size:11px;color:var(--green-glow);display:flex;align-items:center;gap:5px">
+          <span style="width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)"></span>实时监测中</span>
+      </div>
+      <!-- 疲劳指数环 + 实时数值 -->
+      <div style="display:flex;align-items:center;gap:16px">
+        <div style="position:relative;width:88px;height:88px;flex:0 0 88px">
+          <svg viewBox="0 0 88 88" width="88" height="88">
+            <circle cx="44" cy="44" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/>
+            <circle id="dmsRing" cx="44" cy="44" r="38" fill="none" stroke="var(--green)" stroke-width="6"
+              stroke-linecap="round" stroke-dasharray="239" stroke-dashoffset="220" transform="rotate(-90 44 44)"
+              style="filter:drop-shadow(0 0 6px var(--accent-glow));transition:stroke-dashoffset .5s,stroke .5s"/></svg>
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+            <span class="num" id="dmsScore" style="font-size:22px;font-weight:300">8</span>
+            <span style="font-size:9px;color:var(--text-faint)">疲劳指数</span></div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:9px">
+          <div><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-dim)"><span>眨眼频率</span><span class="num" id="mBlink">14 次/分</span></div>
+            <div style="height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:3px;overflow:hidden"><div id="mBlinkBar" style="height:100%;width:25%;background:var(--accent);transition:.4s var(--ease)"></div></div></div>
+          <div><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-dim)"><span>PERCLOS 闭眼率</span><span class="num" id="mPerc">6%</span></div>
+            <div style="height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:3px;overflow:hidden"><div id="mPercBar" style="height:100%;width:8%;background:var(--accent);transition:.4s var(--ease)"></div></div></div>
+          <div><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-dim)"><span>头部姿态偏移</span><span class="num" id="mHead">2°</span></div>
+            <div style="height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:3px;overflow:hidden"><div id="mHeadBar" style="height:100%;width:6%;background:var(--accent);transition:.4s var(--ease)"></div></div></div>
+        </div>
+      </div>
+      <!-- 实时波形 -->
+      <div style="background:rgba(0,0,0,.25);border-radius:10px;padding:8px 10px">
+        <div style="font-size:10px;color:var(--text-faint);margin-bottom:2px">生理信号波形</div>
+        <svg id="dmsWave" viewBox="0 0 300 50" width="100%" height="46" preserveAspectRatio="none">
+          <polyline id="dmsWaveLine" points="" fill="none" stroke="var(--accent)" stroke-width="1.8"
+            stroke-linejoin="round" style="filter:drop-shadow(0 0 4px var(--accent-glow))"/></svg>
+      </div>
+    </div>
+  </div>
+  ${guide('系统正持续采集生理信号 · 实时守护中')}`},
+
+{ id:'p5', name:'正常驾驶 · 中控屏', level:'blue', scene:false, html:()=>`
+  ${statusBar('专注驾驶 · 中控视图')}
+  <div style="position:relative;z-index:10;flex:1;display:grid;grid-template-columns:1.3fr 1fr;gap:16px;padding:6px 30px 54px">
+    <div class="card rise" style="padding:0;overflow:hidden;position:relative">
+      <div style="position:absolute;inset:0;background:linear-gradient(135deg,#0c1830,#0a1224);opacity:.9"></div>
+      <svg viewBox="0 0 400 300" style="position:absolute;inset:0;width:100%;height:100%;opacity:.5">
+        <path d="M-20 200 Q150 180 200 120 T420 60" stroke="var(--blue)" stroke-width="6" fill="none" opacity=".7"/>
+        <path d="M-20 260 Q120 250 220 200" stroke="rgba(255,255,255,.12)" stroke-width="3" fill="none"/></svg>
+      <div style="position:relative;padding:18px"><div class="eyebrow">导航</div>
+        <div style="font-size:20px;font-weight:600;margin:6px 0">沿 G2 京津高速</div>
+        <div style="color:var(--text-dim);font-size:13px">预计 14:52 到达 · 全程 36 km</div></div>
+      <div style="position:absolute;bottom:16px;left:18px;color:var(--blue-glow);display:flex;align-items:center;gap:8px">${ICON.nav}<span style="font-weight:600">直行</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card rise" style="padding:14px;flex:1;display:flex;flex-direction:column;justify-content:center">
+        <div style="display:flex;align-items:center;gap:10px;color:var(--green)">${ICON.eye}<span style="font-weight:600;font-size:14px">疲劳监测</span></div>
+        <div style="font-size:12px;color:var(--green-glow);margin-top:6px">实时分析眨眼频率、头部姿态与驾驶时长</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-top:4px">当前等级：<b style="color:var(--green)">0 · 正常</b></div></div>
+      <div class="card rise" style="padding:14px;flex:1;display:flex;align-items:center;gap:12px">
+        <span style="color:var(--blue-glow)">${ICON.voice}</span>
+        <div><div style="font-size:14px;font-weight:600">语音助手</div><div style="font-size:11.5px;color:var(--text-faint)">说"你好智醒"唤醒</div></div></div>
+      <div class="card rise" style="padding:14px;flex:1;display:flex;align-items:center;gap:12px">
+        <span style="color:var(--text-dim)">${ICON.music}</span>
+        <div><div style="font-size:14px;font-weight:600">媒体</div><div style="font-size:11.5px;color:var(--text-faint)">城市夜行 · 轻松歌单</div></div></div>
+      <button class="btn btn-ghost" style="font-size:13px" onclick="App.go('p4')">‹ 返回仪表盘</button>
+    </div>
+  </div>`},
+
+{ id:'p6', name:'一级提醒 · 轻度', level:'amber', scene:true, html:()=>`
+  ${statusBar('轻度疲劳 · 注意休息')}
+  <div style="position:absolute;top:54px;right:50px;z-index:30"><div class="micro-hint rise">${ICON.coffee}注意休息</div></div>
+  <div style="position:relative;z-index:10;flex:1;display:flex;align-items:center;justify-content:space-between;padding:0 50px 54px">
+    <div class="rise" style="display:flex;flex-direction:column;align-items:center;gap:14px">
+      ${gauge(80,'var(--amber)')}
+      <div style="display:flex;gap:22px;font-size:13px;color:var(--text-dim)">
+        <span style="color:var(--amber-glow);font-weight:600">D</span><span>续航 388 km</span><span>已驾驶 2h10m</span></div>
+      ${fatigueMeter(38,'amber')}
+    </div>
+    <div class="card rise" style="padding:18px;width:300px;border-color:rgba(255,162,39,.3)">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span style="color:var(--amber-glow)">${ICON.coffee}</span><span style="font-weight:600">轻度疲劳提示</span></div>
+      <p style="font-size:13px;color:var(--text-dim);line-height:1.6">检测到您的眨眼频率略有上升。建议适时活动、补充水分，注意保持专注。</p>
+      <div style="font-size:11.5px;color:var(--amber-glow);margin-top:10px;display:flex;align-items:center;gap:6px">${ICON.light}氛围灯已轻柔转为暖色</div>
+    </div>
+  </div>
+  ${guide('轻度提醒 · 持续监测中')}`},
+
+{ id:'p7', name:'二级提醒 · 中度', level:'amber', scene:true, html:()=>`
+  ${statusBar('中度疲劳 · 建议休息')}
+  <div style="position:relative;z-index:8;flex:1;display:flex;align-items:center;padding:0 50px;opacity:.45">${gauge(80,'var(--amber)')}</div>
+  <div class="modal-overlay"><div class="card modal">
+    <div style="width:54px;height:54px;margin:0 auto 14px;border-radius:16px;display:flex;align-items:center;
+      justify-content:center;background:rgba(255,162,39,.15);border:1px solid rgba(255,162,39,.4);color:var(--amber-glow)">${ICON.coffee}</div>
+    <h3 style="font-size:20px;font-weight:600;margin-bottom:8px">您似乎有些累了</h3>
+    <p style="font-size:13.5px;color:var(--text-dim);line-height:1.6">系统检测到中度疲劳特征，建议注意休息。前方 8 km 有服务区。</p>
+    <div style="font-size:11.5px;color:var(--amber-glow);margin:16px 0">语音轻声提醒 · 方向盘轻微震动 · 氛围灯渐变</div>
+    <div style="display:flex;gap:10px">
+      <button class="btn btn-ghost" style="flex:1" onclick="App.dismissRest()">稍后提醒</button>
+      <button class="btn btn-primary" style="flex:1" onclick="App.viewRestArea()">查看休息区</button></div>
+  </div></div>`},
+
+{ id:'p8', name:'二级展开 · 中控', level:'amber', scene:false, html:()=>`
+  ${statusBar('中度疲劳 · 多模态介入')}
+  <div style="position:relative;z-index:10;flex:1;display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:6px 30px 54px">
+    <div class="card rise" style="padding:20px;border-color:rgba(255,162,39,.3)">
+      <div class="eyebrow" style="color:var(--amber)">多模态协同介入</div>
+      <h3 style="font-size:18px;font-weight:600;margin:8px 0 14px">系统正在温和提醒您</h3>
+      ${[['voice','语音播报','以平和语气提示注意休息'],['wheel','方向盘震动','轻微震感唤起专注'],['light','氛围灯','暖色呼吸光，缓解紧张'],['eye','视觉提示','仪表与中控同步标识']]
+        .map(([ic,t,d])=>`<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="color:var(--amber-glow)">${ICON[ic]}</span><div style="flex:1"><div style="font-size:13.5px;font-weight:600">${t}</div>
+        <div style="font-size:11.5px;color:var(--text-faint)">${d}</div></div><span style="color:var(--amber);font-size:11px">● 已启用</span></div>`).join('')}
+    </div>
+    <div class="card rise" style="padding:20px">
+      <div class="eyebrow">附近服务区</div>
+      <h3 style="font-size:18px;font-weight:600;margin:8px 0 14px">建议在此停靠休息</h3>
+      ${[['前方服务区','8 km','充电 · 餐饮 · 卫生间'],['阳光服务区','15 km','充电 · 便利店'],['安平服务区','23 km','餐饮 · 卫生间']]
+        .map(([n,d,tag])=>`<div onclick="App.go('p10')" style="display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;transition:.15s" onmouseover="this.style.background='rgba(255,255,255,.04)'" onmouseout="this.style.background='none'">
+        <span style="color:var(--amber-glow)">${ICON.pin}</span><div style="flex:1"><div style="font-size:13.5px;font-weight:600">${n}</div>
+        <div style="font-size:11px;color:var(--text-faint)">${tag}</div></div><span class="num" style="font-size:15px;color:var(--amber-glow)">${d}</span></div>`).join('')}
+    </div>
+  </div>
+  ${guide('点击服务区即可导航前往 · 疲劳持续将升级警示')}`},
+
+{ id:'p9', name:'三级提醒 · 重度', level:'red', scene:true, html:()=>`
+  <div style="position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 0%,rgba(255,77,61,.22),rgba(6,11,24,.85));z-index:8"></div>
+  <div style="position:relative;z-index:12;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px 50px 54px">
+    <div class="rise" style="display:flex;align-items:center;gap:12px;color:var(--red-glow);margin-bottom:6px">
+      <span class="icon-lg">${ICON.warn.replace('class="icon"','class="icon icon-lg"')}</span>
+      <h2 style="font-size:30px;font-weight:700;letter-spacing:1px">建议立即休息</h2></div>
+    <p class="rise" style="color:var(--text-dim);font-size:14px;margin-bottom:6px">检测到重度疲劳，为保障安全请尽快停靠休息</p>
+    <div class="rise" style="display:flex;align-items:center;gap:14px;color:var(--red-glow);font-size:12px;margin-bottom:20px">
+      <span style="display:flex;align-items:center;gap:6px">强语音<span class="wave"><span></span><span></span><span></span><span></span><span></span><span></span></span></span>
+      <span style="display:flex;align-items:center;gap:5px">${ICON.seat}座椅震动</span><span style="display:flex;align-items:center;gap:5px">${ICON.light}氛围灯增强</span></div>
+    <div class="card rise" style="width:480px;padding:8px;border-color:rgba(255,77,61,.35);box-shadow:0 0 50px rgba(255,77,61,.2)">
+      ${[['前方服务区','3.2 km'],['阳光服务区','8.5 km'],['安平服务区','15.6 km']]
+        .map(([n,d])=>`<div onclick="App.go('p10')" style="display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;border-radius:10px;transition:.15s" onmouseover="this.style.background='rgba(255,77,61,.12)'" onmouseout="this.style.background='none'">
+        <span style="color:var(--red-glow)">${ICON.pin}</span><span style="flex:1;font-size:14px;font-weight:600">${n}</span>
+        <span class="num" style="color:var(--red-glow);font-size:15px">${d}</span><span style="color:var(--red-glow);opacity:.6">›</span></div>`).join('')}</div>
+  </div>
+  ${guide('点击任一服务区 · 立即导航前往休息')}`},
+
+{ id:'p10', name:'导航至服务区', level:'blue', scene:false, html:()=>`
+  ${statusBar('安全引导 · 前往休息')}
+  <div style="position:relative;z-index:10;flex:1;display:flex;padding:0 0 54px">
+    <div style="flex:1;position:relative;overflow:hidden">
+      <div style="position:absolute;inset:0;background:radial-gradient(120% 120% at 30% 20%,#0d1a30,#070d1a)"></div>
+      <svg viewBox="0 0 700 400" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%">
+        <defs>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M40 0H0V40" fill="none" stroke="rgba(255,255,255,.04)" stroke-width="1"/>
+          </pattern>
+        </defs>
+        <!-- 路网网格 -->
+        <rect width="700" height="400" fill="url(#grid)"/>
+        <!-- 次要道路（路网） -->
+        <g stroke="rgba(120,150,200,.13)" fill="none" stroke-width="7" stroke-linecap="round">
+          <path d="M-20 120 H720"/><path d="M-20 290 H720"/>
+          <path d="M160 -20 V420"/><path d="M470 -20 V420"/>
+          <path d="M40 400 L260 180"/><path d="M620 -10 L420 200"/>
+        </g>
+        <g stroke="rgba(150,180,230,.06)" fill="none" stroke-width="2" stroke-dasharray="5 7">
+          <path d="M-20 120 H720"/><path d="M-20 290 H720"/><path d="M160 -20 V420"/><path d="M470 -20 V420"/>
+        </g>
+        <!-- 主路线底色 -->
+        <path id="navRoute" d="M40 372 Q200 350 300 250 T520 130 L660 70"
+          stroke="rgba(255,255,255,.10)" stroke-width="16" fill="none" stroke-linecap="round"/>
+        <!-- 主路线高亮（生长动画） -->
+        <path d="M40 372 Q200 350 300 250 T520 130 L660 70" stroke="var(--blue)" stroke-width="7" fill="none"
+          stroke-linecap="round" style="filter:drop-shadow(0 0 10px var(--blue-glow));stroke-dasharray:1200;stroke-dashoffset:1200;animation:routeDraw 1.5s var(--ease) forwards"/>
+        <!-- 起点 -->
+        <circle cx="40" cy="372" r="7" fill="var(--text-dim)"/>
+        <!-- 途经 POI -->
+        <g id="poiGroup" font-size="11" fill="var(--text-dim)" opacity="0" style="animation:poiFade .6s var(--ease) 1.2s forwards">
+          <g transform="translate(300,250)"><circle r="4" fill="var(--amber)"/><text x="9" y="4">加油站</text></g>
+          <g transform="translate(430,185)"><circle r="4" fill="var(--blue-glow)"/><text x="9" y="4">收费站</text></g>
+        </g>
+        <!-- 终点：服务区 -->
+        <g transform="translate(660,70)">
+          <circle r="20" fill="none" stroke="var(--green)" opacity=".4">
+            <animate attributeName="r" values="14;24;14" dur="2s" repeatCount="indefinite"/>
+            <animate attributeName="opacity" values=".5;0;.5" dur="2s" repeatCount="indefinite"/></circle>
+          <path d="M0 16s-11-9-11-17a11 11 0 0 1 22 0c0 8-11 17-11 17z" fill="var(--green)"/>
+          <circle cx="0" cy="-2" r="4" fill="#06210f"/>
+        </g>
+        <!-- 车辆图标：沿路线移动 -->
+        <g id="navCar" style="filter:drop-shadow(0 0 8px var(--blue-glow))">
+          <circle r="11" fill="var(--blue)"/><circle r="11" fill="none" stroke="#fff" stroke-width="1.5" opacity=".7"/>
+          <path d="M0 -5 L4 4 L0 1.5 L-4 4 Z" fill="#fff"/>
+        </g>
+        <style>@keyframes routeDraw{to{stroke-dashoffset:0}}@keyframes poiFade{to{opacity:1}}</style>
+      </svg>
+      <!-- 转向提示卡 -->
+      <div class="card" style="position:absolute;top:18px;left:18px;padding:14px 18px;display:flex;align-items:center;gap:14px">
+        <span style="color:var(--blue-glow)">${ICON.nav}</span><div><div class="num" id="navDist" style="font-size:22px;font-weight:600">3.2 km</div>
+        <div style="font-size:12px;color:var(--text-dim)">前方服务区 · 右出口</div></div></div>
+      <!-- 限速 / 时速小牌 -->
+      <div style="position:absolute;bottom:16px;left:18px;display:flex;gap:10px">
+        <div style="width:46px;height:46px;border-radius:50%;background:#fff;border:3px solid var(--red);
+          display:flex;align-items:center;justify-content:center;color:#111;font-weight:700;font-size:15px">100</div>
+        <div class="card" style="padding:6px 12px;display:flex;flex-direction:column;justify-content:center">
+          <span class="num" id="navSpeed" style="font-size:18px;font-weight:600;color:var(--blue-glow)">96</span>
+          <span style="font-size:9px;color:var(--text-faint)">km/h</span></div>
+      </div>
+    </div>
+    <div style="width:280px;padding:18px 24px 18px 18px;display:flex;flex-direction:column;gap:12px">
+      <div class="card rise" style="padding:16px"><div class="eyebrow">前往</div>
+        <div style="font-size:18px;font-weight:600;margin:6px 0">前方服务区</div>
+        <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-dim);margin-top:8px">
+          <span class="num" id="navEta1">3.2 km</span><span class="num" id="navEta2">约 4 分钟</span><span class="num">23:45 抵达</span></div></div>
+      <div class="card rise" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:11px;color:var(--text-faint);letter-spacing:1px">途经</div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-dim)"><span style="width:6px;height:6px;border-radius:50%;background:var(--amber)"></span>阳光加油站 · 1.4 km</div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-dim)"><span style="width:6px;height:6px;border-radius:50%;background:var(--blue-glow)"></span>京津收费站 · 2.3 km</div>
+      </div>
+      <div class="card rise" style="padding:14px;display:flex;align-items:center;gap:10px;border-color:rgba(54,211,153,.3)">
+        <span style="color:var(--green)">${ICON.check}</span><span style="font-size:12.5px;color:var(--green-glow)">已为您规划最安全的休息路线</span></div>
+    </div>
+  </div>
+  ${guide('正沿规划路线行驶 · 到达服务区后自动进入小憩')}`},
+
+{ id:'p11', name:'小憩模式', level:'blue', scene:false, html:()=>`
+  <div style="position:absolute;inset:0;background:radial-gradient(100% 100% at 50% 30%,rgba(47,143,255,.1),#060B18)"></div>
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;padding:20px 60px 0">
+    <!-- 上：内容行 -->
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;gap:56px">
+      <!-- 左：倒计时 -->
+      <div style="display:flex;flex-direction:column;align-items:center">
+        <div class="rise" style="display:flex;align-items:center;gap:8px;color:var(--text-dim);margin-bottom:16px">${ICON.moon}<span style="letter-spacing:2px;font-size:13px">小憩模式 · 安心休息</span></div>
+        <div class="rise" style="position:relative;width:210px;height:210px">
+          <svg viewBox="0 0 220 220" width="210" height="210">
+            <circle cx="110" cy="110" r="98" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="5"/>
+            <circle id="napRing" cx="110" cy="110" r="98" fill="none" stroke="var(--blue)" stroke-width="5" stroke-linecap="round"
+              stroke-dasharray="616" stroke-dashoffset="0" transform="rotate(-90 110 110)" style="filter:drop-shadow(0 0 8px var(--blue-glow));transition:stroke-dashoffset .3s linear"/></svg>
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+            <div class="num" id="napTime" style="font-size:50px;font-weight:200;letter-spacing:1px">15:00</div>
+            <div style="font-size:11px;color:var(--text-faint);letter-spacing:1px" id="napSub">建议休息 15 分钟</div></div></div>
+        <div class="rise" style="display:flex;gap:10px;margin:18px 0 0" id="napOpts">
+          ${[15,20,30].map(m=>`<button class="btn btn-ghost nap-opt" data-min="${m}" onclick="App.setNap(${m})"
+            style="padding:9px 22px;font-size:13px${m===15?';border-color:var(--blue);color:var(--blue-glow)':''}">${m} 分钟</button>`).join('')}</div>
+      </div>
+      <!-- 右：座舱环境控制 -->
+      <div class="rise card" style="width:340px;padding:20px">
+        <div class="eyebrow" style="margin-bottom:14px">座舱休息环境</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          ${[['recline','座椅后仰','已调至 120°','seat'],['ac','空调','23° · 微风','ac'],
+             ['lock','车门锁定','已上锁','lock'],['dnd','勿扰模式','已开启','dnd']]
+            .map(([ic,t,v,key])=>`<div class="cockpit-tile on" onclick="App.toggleCockpit(this)" data-key="${key}">
+            <span class="ct-ic">${ICON[ic]}</span>
+            <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">${t}</div>
+            <div class="ct-val" style="font-size:11px;color:var(--green-glow)">${v}</div></div></div>`).join('')}
+        </div>
+        <div style="margin-top:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-dim);margin-bottom:7px">
+            <span style="display:flex;align-items:center;gap:6px">${ICON.sun}屏幕亮度</span><span class="num" id="brightVal">20%</span></div>
+          <input type="range" min="5" max="100" value="20" class="cockpit-slider" oninput="document.getElementById('brightVal').textContent=this.value+'%';document.getElementById('screen').style.filter='brightness('+(0.5+this.value/200)+')'">
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px">
+          ${[['music','放松音乐'],['light','氛围灯'],['voice','白噪音']].map(([ic,t],i)=>
+            `<button class="relax-btn${i===0?' on':''}" onclick="App.toggleRelax(this)"><span class="rb-ic">${ICON[ic]}</span>${t}</button>`).join('')}</div>
+      </div>
+    </div>
+    <!-- 下：居中按钮 -->
+    <div class="rise" style="display:flex;justify-content:center;padding:18px 0 52px">
+      ${cta('结束休息',"App.go('p12')")}
+    </div>
+  </div>
+  ${guide('座舱已进入休息模式 · 倒计时结束自动唤醒')}`},
+
+{ id:'p12', name:'清醒反馈', level:'green', scene:false, html:()=>`
+  <div style="position:absolute;inset:0;background:radial-gradient(100% 100% at 50% 30%,rgba(54,211,153,.14),#060B18)"></div>
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;padding:20px 60px 0">
+    <!-- 上：内容行 -->
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;gap:50px">
+      <!-- 左：清醒指数环 -->
+      <div style="display:flex;flex-direction:column;align-items:center">
+        <div class="rise" style="position:relative;width:200px;height:200px;margin-bottom:16px">
+          <svg viewBox="0 0 210 210" width="200" height="200">
+            <circle cx="105" cy="105" r="92" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="6"/>
+            <circle cx="105" cy="105" r="92" fill="none" stroke="var(--green)" stroke-width="6" stroke-linecap="round"
+              stroke-dasharray="578" stroke-dashoffset="578" transform="rotate(-90 105 105)"
+              style="filter:drop-shadow(0 0 10px var(--green-glow));animation:wakeRing 1.4s var(--ease) forwards"/></svg>
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+            <div style="color:var(--green-glow);margin-bottom:2px">${ICON.smile.replace('class="icon"','class="icon icon-lg"')}</div>
+            <div class="num" style="font-size:46px;font-weight:300;color:var(--green-glow)">92<span style="font-size:20px">%</span></div>
+            <div style="font-size:11px;color:var(--text-faint);letter-spacing:1px">清醒指数</div></div>
+          <style>@keyframes wakeRing{to{stroke-dashoffset:46}}</style></div>
+        <h2 class="rise" style="font-size:22px;font-weight:600;margin-bottom:6px">休息得很好</h2>
+        <p class="rise" style="font-size:13px;color:var(--text-dim);text-align:center;line-height:1.6;max-width:300px">精力已恢复，状态良好，可安全继续行程。</p>
+      </div>
+      <!-- 右：本次休息数据 + 驾驶建议 -->
+      <div style="display:flex;flex-direction:column;gap:12px;width:340px">
+        <div class="rise card" style="padding:18px">
+          <div class="eyebrow" style="margin-bottom:12px">本次休息</div>
+          <div style="display:flex;gap:12px;margin-bottom:14px">
+            <div style="flex:1;text-align:center;padding:10px;border-radius:12px;background:var(--glass)">
+              <div class="num" style="font-size:24px;font-weight:300;color:var(--green-glow)">15<span style="font-size:12px"> 分</span></div>
+              <div style="font-size:10.5px;color:var(--text-faint);margin-top:2px">休息时长</div></div>
+            <div style="flex:1;text-align:center;padding:10px;border-radius:12px;background:var(--glass)">
+              <div class="num" style="font-size:24px;font-weight:300;color:var(--green-glow)">-79<span style="font-size:12px">%</span></div>
+              <div style="font-size:10.5px;color:var(--text-faint);margin-top:2px">疲劳下降</div></div>
+          </div>
+          <div style="font-size:11px;color:var(--text-dim);margin-bottom:6px">疲劳指数变化</div>
+          <svg viewBox="0 0 300 60" width="100%" height="56" preserveAspectRatio="none">
+            <defs><linearGradient id="fgLine" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="var(--red)"/><stop offset="55%" stop-color="var(--amber)"/><stop offset="100%" stop-color="var(--green)"/></linearGradient></defs>
+            <polyline points="0,8 60,10 120,14 160,30 210,46 260,52 300,54" fill="none" stroke="url(#fgLine)" stroke-width="2.5"
+              stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px rgba(54,211,153,.4))"/>
+            <circle cx="0" cy="8" r="3" fill="var(--red)"/><circle cx="300" cy="54" r="3" fill="var(--green)"/>
+            <text x="4" y="6" font-size="8" fill="var(--red-glow)">休息前 88</text>
+            <text x="255" y="50" font-size="8" fill="var(--green-glow)">现在 8</text>
+          </svg>
+        </div>
+        <div class="rise card" style="padding:16px;border-color:rgba(54,211,153,.3)">
+          <div style="display:flex;align-items:center;gap:8px;color:var(--green);margin-bottom:8px">${ICON.check}<span style="font-size:13px;font-weight:600">驾驶建议</span></div>
+          ${['已恢复至安全驾驶状态，可继续行程','建议每 2 小时再次短暂休息','夜间长途保持车内通风与适度补水'].map(t=>
+            `<div style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-dim);margin-top:6px"><span style="color:var(--green);margin-top:2px">·</span>${t}</div>`).join('')}
+        </div>
+      </div>
+    </div>
+    <!-- 下：居中按钮 -->
+    <div class="rise" style="display:flex;justify-content:center;padding:18px 0 52px">
+      ${cta('继续行程',"App.go('p4')")}
+    </div>
+  </div>`},
+
+/* ============ 设计总览页 ============ */
+{ id:'pOverview', name:'设计总览', level:'blue', scene:false, html:()=>`
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;padding:24px 34px 54px;overflow:hidden">
+    <div class="rise" style="display:flex;align-items:baseline;gap:14px;margin-bottom:4px">
+      <h1 style="font-size:26px;font-weight:700;letter-spacing:2px">智<span style="color:var(--blue)">醒</span>驾驶 · 设计总览</h1>
+      <span style="font-size:12px;color:var(--text-faint)">驾驶员分心与疲劳渐进式提醒系统</span></div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;gap:14px;margin-top:12px">
+      <div class="rise card" style="padding:18px">
+        <div style="display:flex;align-items:center;gap:8px;color:var(--amber-glow);margin-bottom:10px">${ICON.warn}<span class="eyebrow" style="color:var(--amber)">用户痛点</span></div>
+        ${[['长途疲劳驾驶','夜间/单调路段易走神、反应变慢'],['提醒粗暴','传统警告突兀，易被忽略或引起烦躁'],['休息决策难','担心耽误行程，硬撑不休息']]
+          .map(([t,d])=>`<div style="display:flex;gap:10px;margin-top:8px"><span style="color:var(--amber);font-weight:700">›</span><div><b style="font-size:13px">${t}</b><div style="font-size:11.5px;color:var(--text-faint)">${d}</div></div></div>`).join('')}
+      </div>
+      <div class="rise card" style="padding:18px">
+        <div style="display:flex;align-items:center;gap:8px;color:var(--blue-glow);margin-bottom:10px">${ICON.target}<span class="eyebrow" style="color:var(--blue)">设计目标</span></div>
+        ${[['渐进式介入','轻→中→重，阻力递增，避免惊吓'],['温和而有效','情感化引导，而非冰冷警告'],['多模态协同','视觉+语音+触觉+灯光联动提醒']]
+          .map(([t,d])=>`<div style="display:flex;gap:10px;margin-top:8px"><span style="color:var(--blue);font-weight:700">›</span><div><b style="font-size:13px">${t}</b><div style="font-size:11.5px;color:var(--text-faint)">${d}</div></div></div>`).join('')}
+      </div>
+      <div class="rise card" style="padding:18px;grid-column:1 / 3">
+        <div style="display:flex;align-items:center;gap:8px;color:var(--green-glow);margin-bottom:12px">${ICON.flow}<span class="eyebrow" style="color:var(--green)">系统流程</span></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+          ${['正常驾驶','出现疲劳','一级提醒','二级提醒','三级提醒','导航休息','小憩模式','清醒反馈'].map((s,i,arr)=>`
+            <div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0">
+              <div style="flex:1;text-align:center;padding:9px 4px;border-radius:10px;background:var(--glass);border:1px solid var(--glass-line);font-size:11px;font-weight:600;
+                ${i<2?'color:var(--blue-glow)':i<5?'color:var(--amber-glow)':'color:var(--green-glow)'}">${s}</div>
+              ${i<arr.length-1?'<span style="color:var(--text-faint);font-size:12px">›</span>':''}
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="rise card" style="padding:16px 18px;margin-top:14px">
+      <div style="display:flex;align-items:center;gap:8px;color:var(--blue-glow);margin-bottom:12px">${ICON.layers}<span class="eyebrow" style="color:var(--blue)">多模态机制</span></div>
+      <div style="display:flex;justify-content:space-between;gap:10px">
+        ${[['eye','视觉提示','仪表/中控图标与色彩变化'],['voice','语音播报','温和语气→坚定语气'],['wheel','方向盘震动','轻微震感唤起专注'],['seat','座椅震动','强提醒时介入'],['light','氛围灯','暖色呼吸光调节'],['nav','导航引导','推荐并导航至服务区']]
+          .map(([ic,t,d])=>`<div style="flex:1;text-align:center"><div style="width:42px;height:42px;margin:0 auto 8px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--glass);border:1px solid var(--glass-line);color:var(--blue-glow)">${ICON[ic]}</div>
+          <div style="font-size:12px;font-weight:600">${t}</div><div style="font-size:10px;color:var(--text-faint);margin-top:2px;line-height:1.4">${d}</div></div>`).join('')}
+      </div>
+    </div>
+  </div>`},
+
+/* ============ 视觉细节展示页 ============ */
+{ id:'pVisual', name:'视觉细节展示', level:'blue', scene:false, html:()=>`
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;padding:22px 34px 54px">
+    <div class="rise" style="display:flex;align-items:baseline;gap:14px;margin-bottom:14px">
+      <h1 style="font-size:24px;font-weight:700;letter-spacing:1px">视觉细节 · 设计标注</h1>
+      <span style="font-size:12px;color:var(--text-faint)">未来感智能座舱 · 疲劳提醒 UI 设计说明</span></div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <!-- 智能座舱视角 -->
+      <div class="rise card annot" style="padding:0;overflow:hidden;position:relative">
+        <div style="position:absolute;inset:0;background:linear-gradient(160deg,#0c1a30,#060c18)"></div>
+        <svg viewBox="0 0 400 220" style="position:absolute;inset:0;width:100%;height:100%">
+          <path d="M0 220 L90 90 Q200 60 310 90 L400 220Z" fill="rgba(47,143,255,.06)" stroke="rgba(47,143,255,.25)"/>
+          <path d="M40 220 L120 110 L280 110 L360 220" fill="none" stroke="rgba(92,179,255,.3)" stroke-width="1.5"/>
+          <rect x="120" y="112" width="160" height="42" rx="6" fill="rgba(10,18,34,.9)" stroke="rgba(92,179,255,.4)"/>
+          <text x="200" y="138" font-size="15" fill="var(--blue-glow)" text-anchor="middle" font-weight="600">80 km/h</text>
+          <ellipse cx="200" cy="200" rx="150" ry="18" fill="none" stroke="rgba(92,179,255,.15)"/>
+        </svg>
+        <div style="position:absolute;top:12px;left:14px" class="rise"><span class="eyebrow" style="color:var(--blue-glow)">未来感智能座舱</span></div>
+        <span class="dot-annot" style="top:52%;left:50%"><i></i><b>数字仪表悬浮显示</b></span>
+        <span class="dot-annot" style="top:78%;left:26%"><i></i><b>环抱式氛围灯带</b></span>
+      </div>
+      <!-- 高速公路内部视角 -->
+      <div class="rise card annot" style="padding:0;overflow:hidden;position:relative">
+        <div style="position:absolute;inset:0;background:linear-gradient(180deg,#0a1226,#0a1020)"></div>
+        <svg viewBox="0 0 400 220" style="position:absolute;inset:0;width:100%;height:100%">
+          <path d="M180 40 L120 220 M220 40 L280 220" stroke="rgba(92,179,255,.3)" stroke-width="2"/>
+          <path d="M200 40 L200 220" stroke="var(--blue)" stroke-width="2" stroke-dasharray="14 12" opacity=".6"/>
+          <rect x="182" y="130" width="36" height="18" rx="4" fill="#1c2840" stroke="rgba(255,255,255,.1)"/>
+          <rect x="188" y="140" width="7" height="4" rx="1" fill="var(--red)"/><rect x="205" y="140" width="7" height="4" rx="1" fill="var(--red)"/>
+        </svg>
+        <div style="position:absolute;top:12px;left:14px"><span class="eyebrow" style="color:var(--blue-glow)">高速公路内部视角</span></div>
+        <span class="dot-annot" style="top:64%;left:50%"><i></i><b>前车距离感知</b></span>
+        <span class="dot-annot" style="top:40%;left:50%"><i></i><b>车道保持虚线</b></span>
+      </div>
+      <!-- 仪表盘 UI -->
+      <div class="rise card annot" style="padding:16px;position:relative;display:flex;align-items:center;justify-content:center">
+        ${gauge(80)}
+        <div style="position:absolute;top:12px;left:14px"><span class="eyebrow" style="color:var(--blue-glow)">数字仪表盘 UI</span></div>
+        <span class="dot-annot" style="top:32%;left:60%"><i></i><b>弧形速度进度环</b></span>
+        <span class="dot-annot" style="top:70%;left:40%"><i></i><b>等宽数字·科技字重</b></span>
+      </div>
+      <!-- 疲劳警告 UI -->
+      <div class="rise card annot" style="padding:16px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;border-color:rgba(255,77,61,.3)">
+        <span class="icon-lg" style="color:var(--red-glow)">${ICON.warn.replace('class="icon"','class="icon icon-lg"')}</span>
+        <div style="font-size:16px;font-weight:700;color:var(--red-glow);margin-top:8px">建议立即休息</div>
+        <div style="display:flex;gap:8px;margin-top:10px;color:var(--red-glow);font-size:11px">
+          <span>强语音</span><span>${ICON.seat}座椅震</span><span>${ICON.light}灯增强</span></div>
+        <div style="position:absolute;top:12px;left:14px"><span class="eyebrow" style="color:var(--red-glow)">疲劳警告 UI</span></div>
+        <span class="dot-annot red" style="top:30%;left:62%"><i></i><b>橙红高风险色</b></span>
+        <span class="dot-annot red" style="top:74%;left:34%"><i></i><b>多模态图标聚合</b></span>
+      </div>
+    </div>
+  </div>`},
+
+/* ============ 风险路径 B1：持续监测 ============ */
+{ id:'pB1', name:'风险·持续监测', level:'amber', scene:true, html:()=>`
+  ${statusBar('疲劳持续 · 系统监测中')}
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 50px 54px">
+    <div class="rise" style="display:flex;align-items:center;gap:10px;color:var(--amber-glow);margin-bottom:14px">${ICON.eye}<span style="font-size:15px;font-weight:600">检测到驾驶员多次忽略提醒</span></div>
+    <div class="rise card" style="width:520px;padding:22px;border-color:rgba(255,162,39,.3)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <span class="eyebrow" style="color:var(--amber)">持续监测中</span>
+        <span style="font-size:11px;color:var(--amber-glow);display:flex;align-items:center;gap:5px"><span style="width:6px;height:6px;border-radius:50%;background:var(--amber);animation:wv .8s infinite"></span>加密守护模式</span></div>
+      <!-- 长时波形 -->
+      <svg viewBox="0 0 480 60" width="100%" height="56" preserveAspectRatio="none" style="margin-bottom:14px">
+        <polyline id="b1wave" points="" fill="none" stroke="var(--amber)" stroke-width="1.8" style="filter:drop-shadow(0 0 4px var(--amber-glow))"/></svg>
+      <div style="display:flex;gap:10px">
+        ${[['连续驾驶','3h 20m'],['忽略提醒','2 次'],['当前疲劳','中-高']].map(([t,v])=>
+          `<div style="flex:1;text-align:center;padding:10px;border-radius:10px;background:var(--glass)"><div class="num" style="font-size:18px;font-weight:600;color:var(--amber-glow)">${v}</div><div style="font-size:10.5px;color:var(--text-faint);margin-top:2px">${t}</div></div>`).join('')}
+      </div>
+      <p style="font-size:12px;color:var(--text-dim);margin-top:14px;line-height:1.6">系统已进入静默守护，持续追踪眨眼、头部姿态与车道保持。若出现高风险行为，将立即强介入。</p>
+    </div>
+  </div>
+  ${guide('疲劳被持续忽略 · 系统随时准备强介入')}`},
+
+/* ============ 风险路径 B2：高风险车道偏离 ============ */
+{ id:'pB2', name:'风险·车道偏离', level:'red', scene:true, html:()=>`
+  <div style="position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 40%,rgba(255,77,61,.28),rgba(6,11,24,.82));z-index:8"></div>
+  <div style="position:relative;z-index:12;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 50px 54px">
+    <!-- 车道偏离示意 -->
+    <div class="rise" style="position:relative;width:340px;height:180px;margin-bottom:20px">
+      <svg viewBox="0 0 340 180" width="340" height="180">
+        <path d="M120 180 L150 20 M220 180 L190 20" stroke="rgba(255,255,255,.15)" stroke-width="2"/>
+        <path d="M170 180 L170 20" stroke="rgba(255,255,255,.2)" stroke-dasharray="12 10"/>
+        <!-- 偏移的车 -->
+        <g transform="translate(120,120) rotate(-12)">
+          <rect x="-26" y="-14" width="52" height="30" rx="7" fill="#2a1618" stroke="var(--red)" stroke-width="2" style="filter:drop-shadow(0 0 12px var(--red-glow))"/>
+        </g>
+        <!-- 偏离箭头 -->
+        <path d="M95 90 L70 90 M78 82 L70 90 L78 98" stroke="var(--red-glow)" stroke-width="2.5" fill="none"/>
+        <path d="M150 30 L120 20" stroke="var(--red)" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+      </svg>
+      <div style="position:absolute;left:0;right:0;bottom:-6px;text-align:center;font-size:11px;color:var(--red-glow)">检测到向左偏离车道</div>
+    </div>
+    <div class="rise" style="display:flex;align-items:center;gap:12px;color:var(--red-glow);margin-bottom:8px">
+      <span class="icon-lg">${ICON.warn.replace('class="icon"','class="icon icon-lg"')}</span>
+      <h2 style="font-size:28px;font-weight:700;letter-spacing:1px">检测到高风险疲劳</h2></div>
+    <p class="rise" style="color:var(--text);font-size:15px;margin-bottom:6px">车道偏离 · 请立即靠边停车！</p>
+    <div class="rise" style="display:flex;align-items:center;gap:16px;color:var(--red-glow);font-size:12px;margin-top:8px">
+      <span style="display:flex;align-items:center;gap:6px">强语音<span class="wave"><span></span><span></span><span></span><span></span><span></span><span></span></span></span>
+      <span style="display:flex;align-items:center;gap:5px">${ICON.seat}座椅强震</span>
+      <span style="display:flex;align-items:center;gap:5px">${ICON.wheel}方向盘震动</span>
+      <span style="display:flex;align-items:center;gap:5px">${ICON.warn}系统已双闪</span></div>
+  </div>
+  ${guide('高风险不可忽略 · 系统强制介入引导停车')}`},
+
+/* ============ 风险路径 B3：靠边停车引导 ============ */
+{ id:'pB3', name:'风险·靠边停车', level:'red', scene:false, html:()=>`
+  ${statusBar('强制介入 · 靠边停车引导')}
+  <div style="position:relative;z-index:10;flex:1;display:flex;padding:0 0 54px">
+    <div style="flex:1;position:relative;overflow:hidden">
+      <div style="position:absolute;inset:0;background:radial-gradient(120% 120% at 40% 30%,#1a0d10,#080a14)"></div>
+      <svg viewBox="0 0 700 400" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%">
+        <path d="M40 400 L200 120 L520 120 L680 400" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="2"/>
+        <path d="M360 400 L360 120" stroke="rgba(255,255,255,.15)" stroke-dasharray="18 14"/>
+        <!-- 引导靠边路线 -->
+        <path d="M360 380 Q420 300 500 250 L560 210" stroke="var(--red)" stroke-width="6" fill="none" stroke-linecap="round"
+          style="filter:drop-shadow(0 0 10px var(--red-glow));stroke-dasharray:600;stroke-dashoffset:600;animation:routeDraw 1.4s var(--ease) forwards"/>
+        <!-- 应急停车带 -->
+        <rect x="520" y="180" width="120" height="80" rx="4" fill="rgba(255,77,61,.12)" stroke="var(--red)" stroke-dasharray="6 4"/>
+        <text x="580" y="225" font-size="12" fill="var(--red-glow)" text-anchor="middle">应急停车带</text>
+        <circle cx="360" cy="380" r="8" fill="var(--red-glow)"/>
+        <style>@keyframes routeDraw{to{stroke-dashoffset:0}}</style>
+      </svg>
+      <div class="card" style="position:absolute;top:18px;left:18px;padding:14px 18px;display:flex;align-items:center;gap:14px;border-color:rgba(255,77,61,.4)">
+        <span style="color:var(--red-glow)">${ICON.pin}</span><div><div class="num" style="font-size:22px;font-weight:600">1.2 km</div>
+        <div style="font-size:12px;color:var(--text-dim)">最近应急停车带</div></div></div>
+    </div>
+    <div style="width:290px;padding:18px 24px 18px 18px;display:flex;flex-direction:column;gap:12px">
+      <div class="card rise" style="padding:18px;border-color:rgba(255,77,61,.4)">
+        <div style="display:flex;align-items:center;gap:8px;color:var(--red-glow);margin-bottom:10px">${ICON.warn}<span style="font-size:14px;font-weight:600">安全靠边引导</span></div>
+        ${[['降低车速','系统已辅助减速'],['开启双闪','提醒后方车辆'],['引导停车','沿红色路线靠边']].map(([t,d])=>
+          `<div style="display:flex;gap:8px;margin-top:8px"><span style="color:var(--red)">›</span><div><b style="font-size:12.5px">${t}</b><div style="font-size:11px;color:var(--text-faint)">${d}</div></div></div>`).join('')}
+      </div>
+      <div class="card rise" style="padding:14px;background:rgba(255,77,61,.08);border-color:rgba(255,77,61,.3)">
+        <p style="font-size:12px;color:var(--red-glow);line-height:1.6;text-align:center">此为高风险强制介入，<br>停稳后请务必充分休息</p></div>
+      <div class="rise" style="margin-top:auto">${cta('已安全停车 · 进入休息',"App.go('p11')",true)}</div>
+    </div>
+  </div>
+  ${guide('强制介入 · 引导至最近应急停车带')}`},
+
+/* ============ 展板预览页 ============ */
+{ id:'pBoard', name:'展板预览', level:'blue', scene:false, html:()=>`
+  <div style="position:relative;z-index:10;flex:1;display:flex;flex-direction:column;padding:20px 30px 54px">
+    <div class="rise" style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:12px">
+      <div style="display:flex;align-items:baseline;gap:12px"><h1 style="font-size:22px;font-weight:700">A3 展板预览</h1>
+        <span style="font-size:12px;color:var(--text-faint)">课程汇报排版素材</span></div>
+      <span style="font-size:11px;color:var(--blue-glow);border:1px solid rgba(47,143,255,.4);border-radius:20px;padding:3px 12px">横版 · 420 × 297 mm</span></div>
+    <!-- 展板缩略排版 -->
+    <div class="rise" style="flex:1;background:linear-gradient(160deg,#0a1424,#070d1a);border:1px solid var(--glass-line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.4)">
+      <!-- 展板标题栏 -->
+      <div style="display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--glass-line);padding-bottom:12px">
+        <span style="font-size:22px;font-weight:700">智<span style="color:var(--blue)">醒</span>驾驶</span>
+        <span style="font-size:12px;color:var(--text-dim)">驾驶员分心与疲劳渐进式提醒系统</span>
+        <span style="margin-left:auto;font-size:10px;color:var(--text-faint)">汽车 HMI 课程设计</span></div>
+      <div style="flex:1;display:grid;grid-template-columns:1.1fr 1.4fr 1fr;gap:12px">
+        <!-- 左栏 -->
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="background:var(--glass);border:1px solid var(--glass-line);border-radius:8px;padding:10px"><div class="eyebrow" style="margin-bottom:6px">用户画像 · 痛点</div>
+            <div style="font-size:10px;color:var(--text-dim);line-height:1.7">长途货车 / 网约车司机<br>疲劳硬撑 · 提醒粗暴 · 休息决策难</div></div>
+          <div style="background:var(--glass);border:1px solid var(--glass-line);border-radius:8px;padding:10px;flex:1"><div class="eyebrow" style="margin-bottom:6px">设计目标</div>
+            <div style="font-size:10px;color:var(--text-dim);line-height:1.7">渐进式介入<br>温和而有效<br>多模态协同</div></div>
+        </div>
+        <!-- 中栏：渐进流程缩略 -->
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="eyebrow">渐进式提醒流程</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1">
+            ${[['正常','var(--blue)'],['一级','var(--amber)'],['二级','var(--amber)'],['三级','var(--red)']].map(([s,c])=>
+              `<div style="border-radius:6px;background:rgba(255,255,255,.03);border:1px solid var(--glass-line);display:flex;align-items:center;justify-content:center;padding:14px 0;font-size:11px;font-weight:600;color:${c}">${s}提醒</div>`).join('')}
+          </div>
+        </div>
+        <!-- 右栏 -->
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="background:var(--glass);border:1px solid var(--glass-line);border-radius:8px;padding:10px"><div class="eyebrow" style="margin-bottom:6px">多模态机制</div>
+            <div style="font-size:10px;color:var(--text-dim);line-height:1.7">视觉·语音·触觉<br>灯光·导航引导</div></div>
+          <div style="background:var(--glass);border:1px solid var(--glass-line);border-radius:8px;padding:10px;flex:1"><div class="eyebrow" style="margin-bottom:6px">双任务路径</div>
+            <div style="font-size:10px;color:var(--text-dim);line-height:1.7">A 接受建议 → 导航休息<br>B 忽略升级 → 强制靠边</div></div>
+        </div>
+      </div>
+      <div style="font-size:9px;color:var(--text-faint);text-align:center;border-top:1px solid var(--glass-line);padding-top:8px">深蓝黑科技风 · 蓝/琥珀/橙红/绿状态色语义 · 玻璃拟态 + 呼吸氛围灯</div>
+    </div>
+    <div class="rise" style="display:flex;gap:10px;margin-top:12px;justify-content:center">
+      <span style="font-size:11px;color:var(--text-faint)">提示：可截图本页作为展板排版参考，或按此结构在 Illustrator / PPT 中放大制作 A3 展板</span>
+    </div>
+  </div>`},
+];
+
+/* =======================================================================
+   控制器
+   ==================================================================== */
+const App = {
+  idx:0, prevIdx:0, voiceOn:true, napMin:15, napTimer:null, flowTimer:null,
+  navRaf:null, fatigueRaf:null, fatigue:8, fatigueLevel:0, monitorOn:false,
+  scriptedDemo:false, b1Raf:null,
+
+  init(){
+    const stage=document.getElementById('stage');
+    stage.innerHTML=PAGES.map(p=>`<section class="page" id="${p.id}"></section>`).join('');
+    PAGES.forEach(p=>{document.getElementById(p.id).innerHTML=p.html();});
+    this.buildDock();
+    this.show(0,0);
+  },
+
+  /* 演示控制台 */
+  buildDock(){
+    const groups=[
+      ['信息展示页', ['pOverview','pVisual','pBoard']],
+      ['主流程 A（接受建议）', ['p1','p2','p3','p4','p5','p6','p7','p8','p9','p10','p11','p12']],
+      ['风险路径 B（忽略升级）', ['pB1','pB2','pB3']],
+    ];
+    const byId=id=>PAGES.find(p=>p.id===id);
+    document.getElementById('dockBody').innerHTML=groups.map(([sec,ids])=>
+      `<div class="dock-sec">${sec}</div>`+ids.map(id=>{const p=byId(id);if(!p)return'';
+        return `<button class="dock-item" data-id="${id}" data-lv="${p.level}" onclick="App.go('${id}')"><span class="d"></span>${p.name}</button>`;
+      }).join('')).join('');
+  },
+  togglePanel(){ document.getElementById('demoDock').classList.toggle('open'); },
+  syncVoiceUI(){ const el=document.getElementById('dockVoice'); if(el)el.classList.toggle('off',!this.voiceOn); },
+  markDock(id){ document.querySelectorAll('.dock-item').forEach(b=>b.classList.toggle('active',b.dataset.id===id)); },
+
+  /* 座舱磁贴开关 */
+  toggleCockpit(el){ el.classList.toggle('on'); el.classList.toggle('off'); },
+  /* 放松功能开关 */
+  toggleRelax(el){ el.classList.toggle('on'); },
+
+  /* 自动演示主流程 A */
+  startAutoDemo(){
+    this.clearFlow(); this.stopMonitor(); this.scriptedDemo=true;
+    const seq=['p1','p2','p4','p6','p7','p8','p9','p10','p11','p12'];
+    let k=0;
+    const step=()=>{
+      if(k>=seq.length){ this.scriptedDemo=false; return; }
+      const id=seq[k++];
+      if(id==='p2'){ this._demoGo(id); this.flowTimer=setTimeout(()=>{this.startScan(); this.flowTimer=setTimeout(step,3400);},2200); return; }
+      this._demoGo(id);
+      this.flowTimer=setTimeout(step, 3600);
+    };
+    step();
+  },
+  /* 演示风险路径 B */
+  startRiskDemo(){
+    this.clearFlow(); this.stopMonitor(); this.scriptedDemo=true;
+    const seq=['p4','p6','pB1','pB2','pB3','p11','p12'];
+    let k=0;
+    const step=()=>{
+      if(k>=seq.length){ this.scriptedDemo=false; return; }
+      this._demoGo(seq[k++]);
+      this.flowTimer=setTimeout(step, 4000);
+    };
+    step();
+  },
+  _demoGo(id){ const i=PAGES.findIndex(p=>p.id===id); if(i>=0) this.show(i,1); },
+
+  levelColor(level){
+    return {blue:['--blue','--blue-glow'],amber:['--amber','--amber-glow'],
+      red:['--red','--red-glow'],green:['--green','--green-glow']}[level]||['--blue','--blue-glow'];
+  },
+
+  show(i, dir){
+    if(i<0||i>=PAGES.length) return;
+    const page=PAGES[i];
+    // dir: +1 前进(新页从右进/旧页左出)  -1 后退  0 直接
+    if(dir===undefined) dir=i>this.idx?1:(i<this.idx?-1:0);
+    const old=PAGES[this.idx], oldEl=document.getElementById(old.id), newEl=document.getElementById(page.id);
+
+    // 旧页带方向退出
+    if(this.idx!==i && oldEl){
+      oldEl.classList.remove('active');
+      oldEl.classList.add(dir>=0?'exit-left':'exit-right');
+      setTimeout(()=>oldEl.classList.remove('exit-left','exit-right'),520);
+    }
+    // 新页带方向进入
+    newEl.classList.remove('exit-left','exit-right','from-left','from-right');
+    if(dir!==0) newEl.classList.add(dir>=0?'from-right':'from-left');
+    void newEl.offsetWidth;            // 强制重排，确保过渡触发
+    newEl.classList.add('active');
+    newEl.classList.remove('from-left','from-right');
+
+    this.prevIdx=this.idx; this.idx=i;
+
+    // 状态主色 + 氛围灯（常驻图层平滑过渡，不重绘）
+    const [a,g]=this.levelColor(page.level), rs=document.documentElement.style;
+    rs.setProperty('--accent',`var(${a})`); rs.setProperty('--accent-glow',`var(${g})`);
+    const screen=document.getElementById('screen');
+    screen.classList.toggle('glow', page.level!=='blue');
+    // 呼吸氛围灯：等级越高，呼吸越急促、越亮（模拟车内氛围灯条）
+    const amb=screen.querySelector('.ambient');
+    const breathCfg={blue:['5s','.42'],amber:['2.6s','.6'],red:['1.3s','.85'],green:['6s','.45']}[page.level]||['5s','.42'];
+    amb.style.setProperty('--breath',breathCfg[0]);
+    amb.style.setProperty('--amb-max',breathCfg[1]);
+
+    // 行驶场景常驻显隐（淡入淡出，不销毁）
+    const scene=document.getElementById('scene');
+    scene.classList.toggle('show', !!page.scene);
+    // 引导类页面隐藏前车，避免与居中内容重合
+    scene.classList.toggle('hide-car', ['p1','p2','p3'].includes(page.id));
+    // 疲劳越重，车道流速越快（细节烘托）
+    scene.style.setProperty('--lane-speed', page.level==='red'?'.7s':page.level==='amber'?'.9s':'1.1s');
+
+    this.speakFor(page.id);
+    this.markDock(page.id);
+    if(page.id==='p11') this.resetNap(); else this.stopNap();
+    if(page.id==='p10') this.startNavAnim(); else this.stopNavAnim();
+    if(page.id==='pB1') this.startB1Wave(); else this.stopB1Wave();
+    // 回到主页：重置并自动开始实时监测（真实产品行为，脚本演示时不自动）
+    if(page.id==='p4'){
+      if(!this.monitorOn && !this.scriptedDemo){
+        this.fatigue=8; this.fatigueLevel=0;
+        document.getElementById(page.id).innerHTML=page.html();
+        setTimeout(()=>{ if(this.idx===i && !this.scriptedDemo) this.startMonitor(); }, 1400);
+      }
+    }
+  },
+
+  go(id){ const i=PAGES.findIndex(p=>p.id===id); if(i>=0){ this.clearFlow(); this.scriptedDemo=false; if(!['p6','p7','p8','p9'].includes(id))this.stopMonitor(); this.show(i);} },
+  next(){ this.clearFlow(); this.stopMonitor(); this.show(Math.min(this.idx+1,PAGES.length-1),1); },
+  prev(){ this.clearFlow(); this.stopMonitor(); this.show(Math.max(this.idx-1,0),-1); },
+  clearFlow(){ if(this.flowTimer){clearTimeout(this.flowTimer); this.flowTimer=null;} },
+
+  /* 识别动画 */
+  startScan(){
+    this.show(2,1);  // p3
+    const bar=document.getElementById('scanBar'), txt=document.getElementById('scanText');
+    const steps=['正在识别驾驶员面部…','校准驾驶状态基线…','同步驾驶偏好…','识别完成 ✓'];
+    let p=0,s=0;
+    const t=setInterval(()=>{
+      p+=4; if(bar)bar.style.width=p+'%';
+      if(p>=(s+1)*25 && s<3){s++; if(txt)txt.textContent=steps[s];}
+      if(p>=100){clearInterval(t); if(txt)txt.textContent=steps[3]; setTimeout(()=>this.show(3,1),650);}
+    },60);
+  },
+
+  /* 小憩倒计时 */
+  setNap(m){
+    this.napMin=m;
+    document.querySelectorAll('.nap-opt').forEach(b=>{const sel=+b.dataset.min===m;
+      b.style.borderColor=sel?'var(--blue)':''; b.style.color=sel?'var(--blue-glow)':'';});
+    this.resetNap();
+  },
+  resetNap(){
+    this.stopNap();
+    const total=this.napMin*60; let left=total;
+    const ring=document.getElementById('napRing'), tEl=document.getElementById('napTime');
+    const render=()=>{const mm=String(Math.floor(left/60)).padStart(2,'0'),ss=String(left%60).padStart(2,'0');
+      if(tEl)tEl.textContent=`${mm}:${ss}`; if(ring)ring.style.strokeDashoffset=616*(1-left/total);};
+    render();
+    this.napTimer=setInterval(()=>{left--; if(left<=0){this.stopNap(); this.show(11,1); return;} render();},120);
+  },
+  stopNap(){ if(this.napTimer){clearInterval(this.napTimer); this.napTimer=null;} },
+
+  /* 导航地图：车辆沿规划路线移动 + 距离/时速实时更新 */
+  startNavAnim(){
+    this.stopNavAnim();
+    const route=document.getElementById('navRoute');
+    const car=document.getElementById('navCar');
+    if(!route||!car) return;
+    const total=route.getTotalLength();
+    const startDist=3.2;                 // 起始 3.2 km
+    let t=0;                             // 进度 0→1
+    const dur=9000, t0=performance.now();
+    const distEl=document.getElementById('navDist'),
+          eta1=document.getElementById('navEta1'),
+          eta2=document.getElementById('navEta2'),
+          spdEl=document.getElementById('navSpeed');
+    const tick=(now)=>{
+      t=Math.min((now-t0)/dur,1);
+      const ease=t<.85?t:.85+(t-.85)*.4;          // 接近终点减速
+      const pt=route.getPointAtLength(ease*total);
+      // 朝向：取前方一点算角度
+      const pt2=route.getPointAtLength(Math.min(ease*total+1,total));
+      const ang=Math.atan2(pt2.y-pt.y,pt2.x-pt.x)*180/Math.PI+90;
+      car.setAttribute('transform',`translate(${pt.x},${pt.y}) rotate(${ang})`);
+      // 实时数据
+      const remain=(startDist*(1-ease)).toFixed(1);
+      if(distEl)distEl.textContent=remain+' km';
+      if(eta1)eta1.textContent=remain+' km';
+      if(eta2)eta2.textContent='约 '+Math.max(1,Math.ceil(remain/0.8))+' 分钟';
+      if(spdEl)spdEl.textContent=Math.round(96-ease*60+Math.sin(now/300)*3); // 接近时减速
+      if(t<1) this.navRaf=requestAnimationFrame(tick);
+      else {
+        if(spdEl)spdEl.textContent='0';
+        if(distEl)distEl.textContent='已到达';
+        // 到达服务区 → 1.2 秒后自动进入小憩模式
+        this.flowTimer=setTimeout(()=>{ if(this.idx===9) this.show(10,1); }, 1200);
+      }
+    };
+    this.navRaf=requestAnimationFrame(tick);
+  },
+  stopNavAnim(){ if(this.navRaf){cancelAnimationFrame(this.navRaf); this.navRaf=null;} },
+
+  /* 风险 B1 持续监测波形 */
+  startB1Wave(){
+    this.stopB1Wave();
+    const pts=Array.from({length:96},()=>30);
+    const loop=(now)=>{
+      const line=document.getElementById('b1wave');
+      if(!line){ this.b1Raf=null; return; }
+      // 偶发闭眼塌陷，整体幅度偏大（疲劳持续）
+      const drop=Math.random()<.12;
+      pts.push(30 + (drop?2:Math.sin(now/90)*16) + (Math.random()-.5)*6);
+      pts.shift();
+      line.setAttribute('points',pts.map((y,x)=>`${x*5},${y}`).join(' '));
+      this.b1Raf=requestAnimationFrame(loop);
+    };
+    this.b1Raf=requestAnimationFrame(loop);
+  },
+  stopB1Wave(){ if(this.b1Raf){cancelAnimationFrame(this.b1Raf); this.b1Raf=null;} },
+
+  /* ====== 实时疲劳引擎：信号跳动 + 疲劳累积 + 阶段自动升级 ====== */
+  startMonitor(){
+    if(this.monitorOn) return;
+    this.monitorOn=true; this.fatigue=8; this.fatigueLevel=0;
+    const wavePts=Array.from({length:60},()=>25);
+    const ds=document.getElementById('dmsState');
+    if(ds)ds.innerHTML=`<span style="width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:wv .8s infinite"></span>采集中 · 疲劳累积`;
+    let last=performance.now();
+    const loop=(now)=>{
+      if(!this.monitorOn) return;
+      const dt=(now-last)/1000; last=now;
+      // 疲劳自然累积（演示节奏：约 4~5 秒到第一阈值）
+      this.fatigue=Math.min(100, this.fatigue + dt*7 + Math.random()*0.8);
+      const f=this.fatigue;
+      const blink=Math.round(13 + f*0.28 + Math.sin(now/400)*2.5);
+      const perc=Math.min(95,Math.round(5 + f*0.85 + Math.random()*4));
+      const head=Math.round(2 + f*0.32 + Math.abs(Math.sin(now/700))*5);
+      const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+      const setW=(id,v)=>{const e=document.getElementById(id);if(e)e.style.width=Math.min(100,v)+'%';};
+      set('mBlink',blink+' 次/分'); setW('mBlinkBar',blink*2.2);
+      set('mPerc',perc+'%'); setW('mPercBar',perc);
+      set('mHead',head+'°'); setW('mHeadBar',head*2.5);
+      set('dmsScore',Math.round(f));
+      const ring=document.getElementById('dmsRing');
+      if(ring){ ring.style.strokeDashoffset=239*(1-f/100);
+        ring.style.stroke = f<35?'var(--green)':f<60?'var(--amber)':'var(--red)'; }
+      const amp = perc>40 ? (Math.random()<.25?6:30) : (12+Math.random()*22);
+      wavePts.push(25 + (Math.sin(now/120)*amp/2) + (Math.random()-.5)*4);
+      wavePts.shift();
+      const line=document.getElementById('dmsWaveLine');
+      if(line)line.setAttribute('points',wavePts.map((y,x)=>`${x*5},${y}`).join(' '));
+      // 首次达到轻度阈值 → 进入一级，并交给阶段定时器接管后续升级
+      if(f>=35 && this.fatigueLevel<1){
+        this.fatigueLevel=1;
+        this.stopMonitor();
+        this.escalateChain();   // 一级→(5s)二级→(5s)展开→(5s)三级
+        return;
+      }
+      this.fatigueRaf=requestAnimationFrame(loop);
+    };
+    this.fatigueRaf=requestAnimationFrame(loop);
+  },
+  stopMonitor(){ this.monitorOn=false; if(this.fatigueRaf){cancelAnimationFrame(this.fatigueRaf); this.fatigueRaf=null;} },
+
+  /* 疲劳升级链：进入一级后，每 5 秒自动升级一档，直到三级等待用户决策 */
+  escalateChain(){
+    this.show(5,1);                       // p6 一级
+    this.flowTimer=setTimeout(()=>{
+      this.show(6,1);                     // p7 二级弹窗
+      this.flowTimer=setTimeout(()=>{
+        // 若用户已在二级弹窗点了「查看休息区」到 p8，则从 p8 继续；否则从弹窗继续
+        this.show(7,1);                   // p8 二级展开（多模态介入 + 服务区）
+        this.flowTimer=setTimeout(()=>{
+          this.show(8,1);                 // p9 三级（等待用户点选服务区）
+        }, 5000);
+      }, 5000);
+    }, 5000);
+  },
+
+  /* 用户在二级弹窗的操作 */
+  dismissRest(){                          // 稍后提醒：暂停升级，回主页重新监测
+    this.clearFlow(); this.stopMonitor();
+    this.show(3,-1);                      // p4
+  },
+  viewRestArea(){                         // 查看休息区：进入 p8，但保留升级链（5s 后仍升三级）
+    this.clearFlow();
+    this.show(7,1);                       // p8
+    this.flowTimer=setTimeout(()=>this.show(8,1), 5000);   // p9
+  },
+
+  /* 语音 */
+  speakFor(id){
+    const lines={p6:'检测到您略有疲劳，请注意休息，保持专注。',
+      p7:'您似乎有些累了，建议注意休息。前方八公里有服务区。',
+      p9:'已检测到重度疲劳，为了您的安全，请尽快停靠休息。',
+      p12:'休息得很好，精力已恢复，祝您一路平安。'};
+    if(lines[id]) this.speak(lines[id], id==='p9');
+  },
+  speak(text, urgent=false){
+    if(!this.voiceOn || !('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang='zh-CN'; u.rate=urgent?1.05:0.92; u.pitch=urgent?1.05:0.95;
+    speechSynthesis.speak(u);
+  },
+  toggleVoice(){
+    this.voiceOn=!this.voiceOn;
+    if(!this.voiceOn && 'speechSynthesis' in window) speechSynthesis.cancel();
+  },
+};
+
+// 键盘方向键作为隐藏调试用（真实产品不依赖，用户看不到提示）
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight')App.next();
+  if(e.key==='ArrowLeft')App.prev();
+});
+window.addEventListener('DOMContentLoaded',()=>App.init());
+
+</script>
+</body>
+</html>
